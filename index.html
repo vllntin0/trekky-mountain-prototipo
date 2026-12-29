@@ -1,0 +1,205 @@
+﻿<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Trekky Mountain — v0.1 PROTOTIPO</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Exo+2:wght@400;600;700&family=Oxanium:wght@600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <style>
+    /* Ajustes para escena 3D a pantalla completa */
+    body { overflow: hidden; }
+    #scene-3d {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      z-index: 0;
+      display: block;
+      cursor: grab;
+    }
+    #scene-3d:active { cursor: grabbing; }
+    .topbar, .route-strip { background: rgba(18, 14, 34, 0.78); backdrop-filter: blur(6px); }
+    .layout {
+      pointer-events: none;
+      grid-template-columns: 236px 1fr 200px;
+    }
+    .crew-panel, .controls-panel { pointer-events: auto; }
+    .map-wrap {
+      background: transparent;
+      border: none;
+      pointer-events: none;
+    }
+    .map-hint { top: 8px; }
+    .legend { bottom: 8px; }
+    .toast { top: 44px; left: 50%; transform: translateX(-50%); }
+    .cam-hint {
+      position: fixed;
+      bottom: 42px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 2;
+      font-size: 11px;
+      color: var(--dust);
+      background: rgba(18, 14, 34, 0.75);
+      border: 1px solid var(--ridge);
+      border-radius: 999px;
+      padding: 3px 12px;
+      pointer-events: none;
+      white-space: nowrap;
+    }
+    .webgl-fallback {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: #120e22;
+      color: #f3eefc;
+      padding: 24px;
+      text-align: center;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="scene-3d"></canvas>
+  <div id="webgl-fallback" class="webgl-fallback">
+    <div>
+      <h2>No se pudo cargar WebGL / Three.js</h2>
+      <p style="margin-top:8px;color:#aaa1cc">Verifica conexión a internet (para cargar Three.js CDN) o abre la versión 2D en <code>TrekkyWeb\index.html</code>.</p>
+    </div>
+  </div>
+
+  <header class="topbar">
+    <div class="brand">
+      <h1>TREKKY MOUNTAIN <span class="brand-year">v0.1 PROTOTIPO</span></h1>
+    </div>
+    <div class="status-pills">
+      <div class="pill">Eventos: <strong id="hud-events">0/36</strong></div>
+      <div class="pill">Fase: <strong id="hud-phase">Fase I</strong></div>
+      <div class="pill">Presión: <strong id="hud-pressure" class="pressure-low">BAJA</strong></div>
+      <div class="pill">Pos: <strong id="hud-pos">(0,0)</strong></div>
+      <select id="select-mode" title="Modo de cálculo">
+        <option value="ManualSept2026">Manual Sept 2026</option>
+        <option value="LegacyTrekkyReport">Legacy TrekkyReport</option>
+      </select>
+      <button id="btn-reset-cam" class="btn-ghost" title="Centrar cámara">Centrar vista</button>
+      <button id="btn-reset" class="btn-ghost">Reiniciar</button>
+    </div>
+  </header>
+
+  <div class="route-strip">
+    <span class="route-label">RUTA 3D (1–36):</span>
+    <div class="route-track" id="route-track"></div>
+    <span class="route-next" id="route-next">Siguiente: Fase I</span>
+  </div>
+
+  <main class="layout">
+    <aside class="crew-panel" id="crew-panel"></aside>
+
+    <section class="map-wrap">
+      <div class="map-hint" id="map-hint">
+        Clic en hexágono: trazar ruta A* · 2.º clic: subir · Arrastra con mouse para rotar la montaña
+      </div>
+      <div class="toast" id="toast"></div>
+      <div class="legend">
+        <span><i style="background:#ffb547"></i>Gema flotante = siguiente evento</span>
+        <span><i style="background:#0d0919;border:1px solid #ff7a7a66"></i>Roca / casilla bloqueada</span>
+        <span><i style="background:#3fd0c9"></i>La Gema (cumbre)</span>
+        <span><i style="background:#e672d2"></i>Flora bioluminiscente</span>
+      </div>
+    </section>
+
+    <aside class="controls-panel">
+      <button id="btn-speed" class="ctrl-btn">
+        <span class="ctrl-label">VELOCIDAD</span>
+        <strong id="speed-val">1.0x</strong>
+      </button>
+      <button id="btn-find-path" class="ctrl-btn primary">
+        <span class="ctrl-label">ENCONTRAR</span>
+        <strong>CAMINO</strong>
+      </button>
+      <button id="btn-analytics" class="ctrl-btn">
+        <span class="ctrl-label">ANÁLISIS</span>
+        <strong>EN VIVO</strong>
+      </button>
+      <button id="btn-report" class="ctrl-btn accent">
+        <span class="ctrl-label">GENERAR</span>
+        <strong>INFORME</strong>
+      </button>
+
+      <div class="log-box">
+        <div class="log-title">Telemetría &amp; Datos</div>
+        <div id="data-log" class="data-log"></div>
+      </div>
+    </aside>
+  </main>
+
+  <div class="cam-hint">Arrastrar: rotar cámara · Rueda: zoom · Haz dorado = evento desbloqueado</div>
+
+  <!-- Panel Evento Acoplado a la Derecha -->
+  <div class="modal dock hidden" id="modal-event">
+    <div class="modal-card event-card">
+      <div class="modal-header">
+        <span id="ev-badge" class="ev-badge">DISC</span>
+        <h2 id="ev-title">Evento</h2>
+        <span id="ev-meta" class="ev-meta"></span>
+      </div>
+      <div id="ev-context-bar" class="ev-context-bar"></div>
+      <div id="ev-consequence" class="ev-consequence hidden"></div>
+      <p id="ev-narrative" class="ev-narrative"></p>
+      <div id="ev-crew-talk" class="crew-talk"></div>
+      <p id="ev-prompt" class="ev-prompt"></p>
+      <div id="ev-options" class="ev-options"></div>
+      <div class="ev-kbd-hint">Atajos: teclas <kbd>1</kbd>–<kbd>4</kbd> para elegir</div>
+    </div>
+  </div>
+
+  <!-- Modal Inventario / Reparto -->
+  <div class="modal hidden" id="modal-inventory">
+    <div class="modal-card inv-card">
+      <div class="modal-header">
+        <span class="ev-badge">REPARTO</span>
+        <h2>Inventario y Recursos</h2>
+        <span id="inv-items-text" class="ev-meta"></span>
+      </div>
+      <div class="pool-row" id="inv-pools"></div>
+      <div class="inv-crew" id="inv-crew"></div>
+      <div id="inv-friction" class="ev-consequence hidden"></div>
+      <div class="inv-actions">
+        <button id="btn-inv-auto" class="btn-ghost">Auto-repartir parejo</button>
+        <button id="btn-inv-reset" class="btn-ghost">Reiniciar Distribución</button>
+        <button id="btn-inv-finish" class="btn-primary">FINALIZAR</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal Informe + TM26 -->
+  <div class="modal hidden" id="modal-report">
+    <div class="modal-card report-card">
+      <div class="modal-header">
+        <span class="ev-badge">INFORME</span>
+        <h2 id="rep-title">Análisis Integrado</h2>
+        <button id="btn-close-report" class="btn-ghost">Cerrar</button>
+      </div>
+      <div id="report-body" class="report-body"></div>
+      <div class="tm26-box">
+        <label for="tm26-code"><strong>Código portátil TM26 (compatible con <code>TrekkyInterpreter.exe</code>):</strong></label>
+        <textarea id="tm26-code" readonly rows="2"></textarea>
+      </div>
+      <div class="inv-actions">
+        <button id="btn-copy-code" class="btn-ghost">Copiar código TM26</button>
+        <button id="btn-download-json" class="btn-ghost">Descargar JSON</button>
+        <button id="btn-close-report-2" class="btn-primary">Continuar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="events_data.js"></script>
+  <script src="app3d.js"></script>
+</body>
+</html>
