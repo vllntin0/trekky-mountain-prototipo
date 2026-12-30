@@ -145,8 +145,9 @@
   let hexMeshes = [], hexMap = {};
   let markerGroup, pathLine, crewGroup;
   let eventMarkers = {}; // eventId -> { mesh, beam, ring }
-  let camAngle = 0.72, camPitch = 0.72, camDist = 30;
+  let camAngle = 0.72, camPitch = 0.72, camDist = (window.innerWidth / window.innerHeight) < 0.85 ? 44 : 30;
   let isDragging = false, dragMoved = false, prevX = 0, prevY = 0;
+  let pinchStartDist = 0, pinchStartCamDist = 30;
   let animTimer = null;
   let state = null;
   let clock = new THREE.Clock();
@@ -294,8 +295,29 @@
       isDragging = false;
     });
     canvas.addEventListener("wheel", e => {
-      camDist = Math.max(12, Math.min(48, camDist + e.deltaY * 0.015));
+      camDist = Math.max(12, Math.min(58, camDist + e.deltaY * 0.015));
       updateCamera();
+    }, { passive: true });
+    // Gestos táctiles para teléfono: 2 dedos = pellizcar para zoom
+    canvas.addEventListener("touchstart", e => {
+      if (e.touches.length === 2) {
+        isDragging = false;
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        pinchStartDist = Math.hypot(dx, dy);
+        pinchStartCamDist = camDist;
+      }
+    }, { passive: true });
+    canvas.addEventListener("touchmove", e => {
+      if (e.touches.length === 2 && pinchStartDist > 0) {
+        const dx = e.touches[0].clientX - e.touches[1].clientX;
+        const dy = e.touches[0].clientY - e.touches[1].clientY;
+        const dist = Math.hypot(dx, dy);
+        if (dist > 0) {
+          camDist = Math.max(12, Math.min(58, pinchStartCamDist * (pinchStartDist / dist)));
+          updateCamera();
+        }
+      }
     }, { passive: true });
     window.addEventListener("resize", () => {
       camera.aspect = window.innerWidth / window.innerHeight;
@@ -892,7 +914,12 @@
       showToast(`Siguiente: #${ev.id} ${ev.title} (${p.length - 1} pasos). Otro clic para subir.`);
       renderPathPreview();
     };
-    document.getElementById("btn-reset-cam").onclick = () => { camAngle = 0.72; camPitch = 0.72; camDist = 30; updateCamera(); };
+    document.getElementById("btn-reset-cam").onclick = () => {
+      camAngle = 0.72;
+      camPitch = 0.72;
+      camDist = (window.innerWidth / window.innerHeight) < 0.85 ? 44 : 30;
+      updateCamera();
+    };
     document.getElementById("btn-analytics").onclick = openReportModal;
     document.getElementById("btn-report").onclick = openReportModal;
     document.getElementById("btn-close-report").onclick = () => document.getElementById("modal-report").classList.add("hidden");
