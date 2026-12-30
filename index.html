@@ -2,7 +2,7 @@
 <html lang="es">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Trekky Mountain — v0.1 PROTOTIPO</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -15,10 +15,11 @@
       position: fixed;
       inset: 0;
       width: 100vw;
-      height: 100vh;
+      height: 100dvh;
       z-index: 0;
       display: block;
       cursor: grab;
+      touch-action: none;
     }
     #scene-3d:active { cursor: grabbing; }
     .topbar, .route-strip { background: rgba(18, 14, 34, 0.78); backdrop-filter: blur(6px); }
@@ -49,6 +50,19 @@
       padding: 3px 12px;
       pointer-events: none;
       white-space: nowrap;
+    }
+    @media (max-width: 768px) {
+      .layout {
+        display: flex;
+        flex-direction: column;
+        padding: 6px;
+        gap: 6px;
+      }
+      .map-wrap { order: 1; flex: 1 1 auto; }
+      .controls-panel { order: 2; }
+      .crew-panel { order: 3; }
+      .cam-hint { display: none; }
+      .legend { bottom: 4px; font-size: 8.5px; }
     }
     .webgl-fallback {
       position: fixed;
