@@ -152,6 +152,69 @@
   let state = null;
   let clock = new THREE.Clock();
 
+  // --- Audio Web API (sin archivos externos) ---
+  let soundEnabled = true;
+  let audioCtx = null;
+  function playSfx(type) {
+    if (!soundEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      const now = audioCtx.currentTime;
+      if (type === "click") { osc.frequency.setValueAtTime(520, now); gain.gain.setValueAtTime(0.05, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); osc.start(now); osc.stop(now + 0.08); }
+      else if (type === "step") { osc.type = "triangle"; osc.frequency.setValueAtTime(220, now); osc.frequency.exponentialRampToValueAtTime(140, now + 0.07); gain.gain.setValueAtTime(0.04, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08); osc.start(now); osc.stop(now + 0.08); }
+      else if (type === "event") { osc.type = "sine"; osc.frequency.setValueAtTime(440, now); osc.frequency.setValueAtTime(660, now + 0.09); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25); osc.start(now); osc.stop(now + 0.25); }
+      else if (type === "confirm") { osc.frequency.setValueAtTime(587, now); osc.frequency.setValueAtTime(880, now + 0.07); gain.gain.setValueAtTime(0.06, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.18); osc.start(now); osc.stop(now + 0.18); }
+      else if (type === "victory") { osc.frequency.setValueAtTime(523, now); osc.frequency.setValueAtTime(659, now + 0.12); osc.frequency.setValueAtTime(784, now + 0.24); gain.gain.setValueAtTime(0.08, now); gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45); osc.start(now); osc.stop(now + 0.45); }
+    } catch (_) {}
+  }
+
+  // --- Textos flotantes de stats ---
+  function popDelta(text, isUp) {
+    const host = document.getElementById("floating-deltas");
+    if (!host) return;
+    const el = document.createElement("div");
+    el.className = "delta-pop " + (isUp ? "up" : "down");
+    el.textContent = text;
+    host.appendChild(el);
+    setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 1550);
+  }
+
+  // --- Guardado automático localStorage ---
+  const SAVE_KEY = "trekky_v01_save";
+  function saveProgress() {
+    if (!state) return;
+    try {
+      const data = {
+        mode: state.mode,
+        playerInfo: state.playerInfo,
+        pos: state.pos,
+        speed: state.speed,
+        completedIds: Array.from(state.completedIds),
+        crew: state.crew.map(m => ({ id: m.id, stats: m.stats })),
+        run: state.run
+      };
+      localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    } catch (_) {}
+  }
+  function loadSavedProgress() {
+    try {
+      const raw = localStorage.getItem(SAVE_KEY);
+      return raw ? JSON.parse(raw) : null;
+    } catch (_) { return null; }
+  }
+  function clearSavedProgress() {
+    try { localStorage.removeItem(SAVE_KEY); } catch (_) {}
+  }
+
+  // --- Onboarding ---
+  let chosenSuitColor = "#3fd0c9";
+  let pendingSelectedOption = null;
+  let pendingOptionChanges = 0;
+
   function initThree() {
     const canvas = document.getElementById("scene-3d");
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: "high-performance" });
@@ -527,7 +590,8 @@
       pos: { col: 0, row: 0 },
       previewPath: null, speed: 1, moving: false,
       activeEvent: null, activeNodeId: null, eventOpenedAt: 0, lastConsequence: null, invSession: null,
-      run: { btsaAnswers: [], discAnswers: [], barsAnswers: [], decisionLog: [], socialFrictionCount: 0, reachedZeroStat: false, zeroStatMoments: 0, startedAt: new Date() },
+      playerInfo: { name: "Participante", email: "", role: "", suitColor: chosenSuitColor },
+      run: { btsaAnswers: [], discAnswers: [], barsAnswers: [], decisionLog: [], totalAnswerChanges: 0, socialFrictionCount: 0, reachedZeroStat: false, zeroStatMoments: 0, startedAt: new Date() },
       logs: []
     };
 
@@ -574,6 +638,7 @@
     animTimer = setInterval(() => {
       state.pos = path[idx];
       placeCrewAt(state.pos.col, state.pos.row);
+      playSfx("step");
       applyTeamDelta({ cordura: -DRAIN_PER_STEP.cordura, hambreSed: -DRAIN_PER_STEP.hambreSed, temperatura: -DRAIN_PER_STEP.temperatura, energia: -DRAIN_PER_STEP.energia });
       idx++;
       renderCrew();
@@ -590,6 +655,7 @@
         clearInterval(animTimer); animTimer = null;
         state.moving = false; state.previewPath = null;
         renderPathPreview();
+        saveProgress();
         const evId = state.eventAt[`${state.pos.col},${state.pos.row}`];
         if (evId && state.activeIds.has(evId) && !state.completedIds.has(evId) && !getLockReason(evId)) {
           startEvent(evId);
@@ -661,6 +727,9 @@
     state.activeNodeId = "n1";
     state.lastConsequence = null;
     state.eventOpenedAt = Date.now();
+    pendingSelectedOption = null;
+    pendingOptionChanges = 0;
+    playSfx("event");
     renderEventModal();
     document.getElementById("modal-event").classList.remove("hidden");
   }
@@ -687,34 +756,63 @@
     document.getElementById("ev-prompt").textContent = node.prompt;
     const box = document.getElementById("ev-options");
     box.innerHTML = "";
+    pendingSelectedOption = null;
+    pendingOptionChanges = 0;
+    const confirmBtn = document.getElementById("btn-ev-confirm");
+    if (confirmBtn) confirmBtn.disabled = true;
+
     node.options.forEach((opt, i) => {
       const btn = document.createElement("button");
       btn.className = "ev-opt-btn";
+      btn.dataset.optId = opt.id;
       btn.innerHTML = `<kbd>${i + 1}</kbd><span>${esc(opt.text)}</span>`;
-      btn.onclick = () => selectOption(opt);
+      btn.onclick = () => preselectOption(opt, btn);
       box.appendChild(btn);
     });
+  }
+
+  function preselectOption(opt, btn) {
+    if (pendingSelectedOption && pendingSelectedOption.id !== opt.id) {
+      pendingOptionChanges++;
+    }
+    pendingSelectedOption = opt;
+    document.querySelectorAll("#ev-options .ev-opt-btn").forEach(b => b.classList.remove("selected"));
+    if (btn) btn.classList.add("selected");
+    const confirmBtn = document.getElementById("btn-ev-confirm");
+    if (confirmBtn) confirmBtn.disabled = false;
+    playSfx("click");
   }
 
   function selectOption(opt) {
     const ev = state.activeEvent, pr = getPressure();
     const sec = Math.max(1, Math.round((Date.now() - state.eventOpenedAt) / 1000));
+    const changes = pendingOptionChanges;
+    state.run.totalAnswerChanges = (state.run.totalAnswerChanges || 0) + changes;
     state.eventOpenedAt = Date.now();
-    state.run.decisionLog.push({ eventId: ev.id, title: ev.title, kind: ev.kind, nodeId: state.activeNodeId, seconds: sec });
-    if (opt.delta) { applyTeamDelta(opt.delta); renderCrew(); }
+    state.run.decisionLog.push({ eventId: ev.id, title: ev.title, kind: ev.kind, nodeId: state.activeNodeId, seconds: sec, changes });
+    playSfx("confirm");
 
-    if (ev.kind === "BTSA") { state.run.btsaAnswers.push({ eventId: ev.id, phase: ev.phase, q: opt.btsa, pressure: pr, seconds: sec }); logEntry(`BTSA #${ev.id}: ${opt.btsa} (${sec}s)`); }
-    else if (ev.kind === "DISC") { state.run.discAnswers.push({ eventId: ev.id, phase: ev.phase, t: opt.disc, pressure: pr, seconds: sec }); logEntry(`DISC #${ev.id}: ${opt.disc} (${sec}s)`); }
-    else { state.run.barsAnswers.push({ eventId: ev.id, nodeId: state.activeNodeId, phase: ev.phase, comp: ev.comp, bars: opt.bars, pressure: pr, seconds: sec }); logEntry(`BARS ${ev.comp} #${ev.id}/${state.activeNodeId}: ${opt.bars} (${sec}s)`); }
+    if (opt.delta) {
+      applyTeamDelta(opt.delta);
+      renderCrew();
+      Object.entries(opt.delta).forEach(([k, v]) => {
+        if (v !== 0) popDelta(`${STAT_LABELS[k]} ${v > 0 ? "+" : ""}${v}`, v > 0);
+      });
+    }
 
-    if (opt.next) { state.lastConsequence = opt.consequence || null; state.activeNodeId = opt.next; renderEventModal(); return; }
+    if (ev.kind === "BTSA") { state.run.btsaAnswers.push({ eventId: ev.id, phase: ev.phase, q: opt.btsa, pressure: pr, seconds: sec, changes }); logEntry(`BTSA #${ev.id}: ${opt.btsa} (${sec}s · ${changes} cambios)`); }
+    else if (ev.kind === "DISC") { state.run.discAnswers.push({ eventId: ev.id, phase: ev.phase, t: opt.disc, pressure: pr, seconds: sec, changes }); logEntry(`DISC #${ev.id}: ${opt.disc} (${sec}s · ${changes} cambios)`); }
+    else { state.run.barsAnswers.push({ eventId: ev.id, nodeId: state.activeNodeId, phase: ev.phase, comp: ev.comp, bars: opt.bars, pressure: pr, seconds: sec, changes }); logEntry(`BARS ${ev.comp} #${ev.id}/${state.activeNodeId}: ${opt.bars} (${sec}s · ${changes} cambios)`); }
+
+    if (opt.next) { state.lastConsequence = opt.consequence || null; state.activeNodeId = opt.next; renderEventModal(); saveProgress(); return; }
     state.completedIds.add(ev.id);
     document.getElementById("modal-event").classList.add("hidden");
     state.activeEvent = null;
     updateTopHud();
     rebuildEventMarkers();
+    saveProgress();
     if (ev.rewards && ev.rewards.length) openInventoryModal(ev.rewards);
-    else if (state.completedIds.size === state.activeIds.size) openReportModal();
+    else if (state.completedIds.size === state.activeIds.size) { playSfx("victory"); openReportModal(); }
   }
 
   function openInventoryModal(rewards) {
@@ -792,8 +890,10 @@
     state.crew.forEach(m => STATS.forEach(s => { m.stats[s] = Math.min(100, inv.baseline[m.id][s] + inv.alloc[m.id][s]); }));
     state.invSession = null;
     document.getElementById("modal-inventory").classList.add("hidden");
+    playSfx("confirm");
     renderCrew(); updateTopHud();
-    if (state.completedIds.size === state.activeIds.size) openReportModal();
+    saveProgress();
+    if (state.completedIds.size === state.activeIds.size) { playSfx("victory"); openReportModal(); }
   }
 
   function computeReport() {
@@ -868,9 +968,13 @@
 
   function openReportModal() {
     const r = computeReport();
+    const avgSec = state.run.decisionLog.length
+      ? (state.run.decisionLog.reduce((a, d) => a + d.seconds, 0) / state.run.decisionLog.length).toFixed(1)
+      : "0.0";
     document.getElementById("rep-title").textContent = `Análisis Integrado (${r.mode})`;
     document.getElementById("report-body").innerHTML = `
       <div class="rep-synth">Síntesis de ajuste: ${r.synthesis} · Índice: ${r.finalIdx.toFixed(2)}</div>
+      <div style="font-size:12px;color:var(--dust)">Participante: <strong>${esc(state.playerInfo.name)}</strong> ${state.playerInfo.role ? "· " + esc(state.playerInfo.role) : ""} · Latencia promedio: <strong>${avgSec} s</strong> · Cambios de respuesta: <strong>${state.run.totalAnswerChanges || 0}</strong> · Fricción reparto: <strong>${state.run.socialFrictionCount || 0}</strong></div>
       <div class="rep-grid">
         <div class="rep-kpi"><small>BTSA (${state.run.btsaAnswers.length} resp.)</small><strong>${BTSA_NAMES[r.btsa.primary]}</strong><div>Compat: ${r.btsa.compat} · ICR: ${r.btsa.icr} · Δ: ${r.btsa.thinkingDelta}</div></div>
         <div class="rep-kpi"><small>DISC (${state.run.discAnswers.length} resp.)</small><strong>${DISC_NAMES[r.disc.primary]}</strong><div>Compat: ${r.disc.compat} · ID: ${r.disc.idDisc} · Δ: ${r.disc.dAdap}</div></div>
@@ -894,7 +998,12 @@
     const el = document.getElementById("toast"); el.textContent = msg; el.classList.add("show");
     clearTimeout(showToast._t); showToast._t = setTimeout(() => el.classList.remove("show"), 2600);
   }
-  function closeModals() { document.querySelectorAll(".modal").forEach(m => m.classList.add("hidden")); }
+  function closeModals() {
+    ["modal-event", "modal-inventory", "modal-report"].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.classList.add("hidden");
+    });
+  }
   function esc(s) { return String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
   window.addEventListener("DOMContentLoaded", () => {
@@ -942,14 +1051,94 @@
       renderInventoryModal();
     };
     document.getElementById("btn-inv-finish").onclick = finalizeInventory;
-    document.getElementById("btn-reset").onclick = initGame;
-    document.getElementById("select-mode").onchange = () => { state.mode = document.getElementById("select-mode").value; showToast("Modo: " + state.mode); };
+    document.getElementById("btn-reset").onclick = () => { clearSavedProgress(); initGame(); showToast("Nueva partida iniciada."); };
+    document.getElementById("btn-sound").onclick = () => {
+      soundEnabled = !soundEnabled;
+      document.getElementById("btn-sound").textContent = soundEnabled ? "Sonido: sí" : "Sonido: no";
+      if (soundEnabled) playSfx("click");
+    };
+    document.getElementById("btn-print-report").onclick = () => window.print();
+    document.getElementById("btn-ev-confirm").onclick = () => {
+      if (state.activeEvent && pendingSelectedOption) selectOption(pendingSelectedOption);
+    };
+    document.getElementById("select-mode").onchange = () => { state.mode = document.getElementById("select-mode").value; saveProgress(); showToast("Modo: " + state.mode); };
+
+    // Onboarding wiring
+    const saved = loadSavedProgress();
+    if (saved && saved.completedIds && saved.completedIds.length > 0) {
+      const box = document.getElementById("ob-resume-box");
+      const rBtn = document.getElementById("btn-ob-resume");
+      if (box && rBtn) {
+        box.textContent = `Se encontró una partida guardada (${saved.completedIds.length}/36 eventos completados · ${saved.playerInfo ? saved.playerInfo.name : "Participante"}).`;
+        box.classList.remove("hidden");
+        rBtn.classList.remove("hidden");
+        rBtn.onclick = () => {
+          state.mode = saved.mode || state.mode;
+          state.playerInfo = saved.playerInfo || state.playerInfo;
+          state.pos = saved.pos || state.pos;
+          state.speed = saved.speed || 1;
+          state.completedIds = new Set(saved.completedIds || []);
+          state.run = saved.run || state.run;
+          if (saved.crew) {
+            saved.crew.forEach(sc => {
+              const m = state.crew.find(x => x.id === sc.id);
+              if (m && sc.stats) m.stats = sc.stats;
+            });
+          }
+          document.getElementById("modal-onboarding").classList.add("hidden");
+          placeCrewAt(state.pos.col, state.pos.row);
+          renderCrew(); updateTopHud(); rebuildEventMarkers();
+          showToast("Partida guardada restaurada.");
+        };
+      }
+    }
+
+    document.querySelectorAll("#suit-swatches .swatch").forEach(sw => {
+      sw.onclick = () => {
+        document.querySelectorAll("#suit-swatches .swatch").forEach(x => x.classList.remove("active"));
+        sw.classList.add("active");
+        chosenSuitColor = sw.dataset.color;
+        playSfx("click");
+      };
+    });
+    document.getElementById("btn-ob-decline").onclick = () => showToast("Puedes aceptar cuando desees comenzar la evaluación.");
+    document.getElementById("btn-ob-accept").onclick = () => {
+      document.getElementById("ob-step-consent").classList.add("hidden");
+      document.getElementById("ob-step-register").classList.remove("hidden");
+      playSfx("click");
+    };
+    document.getElementById("btn-ob-to-crew").onclick = () => {
+      state.playerInfo = {
+        name: (document.getElementById("ob-name").value || "").trim() || "Participante",
+        email: (document.getElementById("ob-email").value || "").trim(),
+        role: (document.getElementById("ob-role").value || "").trim(),
+        suitColor: chosenSuitColor
+      };
+      document.getElementById("ob-step-register").classList.add("hidden");
+      document.getElementById("ob-step-crew").classList.remove("hidden");
+      playSfx("click");
+    };
+    document.getElementById("btn-ob-start").onclick = () => {
+      clearSavedProgress();
+      document.getElementById("modal-onboarding").classList.add("hidden");
+      playSfx("confirm");
+      saveProgress();
+      showToast(`¡Bienvenido, ${state.playerInfo.name}! Toca el evento #1 para empezar.`);
+    };
+
     window.addEventListener("keydown", e => {
       if (!state || !state.activeEvent) return;
+      if (e.key === "Enter" && pendingSelectedOption) {
+        selectOption(pendingSelectedOption);
+        return;
+      }
       const n = parseInt(e.key, 10);
       if (n >= 1 && n <= 4) {
         const node = state.activeEvent.nodes[state.activeNodeId];
-        if (node && node.options[n - 1]) selectOption(node.options[n - 1]);
+        if (node && node.options[n - 1]) {
+          const btns = document.querySelectorAll("#ev-options .ev-opt-btn");
+          preselectOption(node.options[n - 1], btns[n - 1]);
+        }
       }
     });
   });
