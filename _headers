@@ -1,0 +1,18 @@
+# Encabezados recomendados para Cloudflare Pages / Netlify
+# Incluye soporte listo por si en el futuro subes un build de Unity WebGL (.br / .gz)
+/*.br
+  Content-Encoding: br
+/*.gz
+  Content-Encoding: gzip
+/*.wasm.br
+  Content-Type: application/wasm
+  Content-Encoding: br
+/*.wasm.gz
+  Content-Type: application/wasm
+  Content-Encoding: gzip
+/*.js.br
+  Content-Type: application/javascript
+  Content-Encoding: br
+/*.js.gz
+  Content-Type: application/javascript
+  Content-Encoding: gzip
