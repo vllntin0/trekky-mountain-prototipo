@@ -100,6 +100,7 @@
         <option value="ManualSept2026">Manual Sept 2026</option>
         <option value="LegacyTrekkyReport">Legacy TrekkyReport</option>
       </select>
+      <button id="btn-sound" class="btn-ghost" title="Activar o silenciar sonidos">Sonido: sí</button>
       <button id="btn-reset-cam" class="btn-ghost" title="Centrar cámara">Centrar vista</button>
       <button id="btn-reset" class="btn-ghost">Reiniciar</button>
     </div>
@@ -154,6 +155,76 @@
 
   <div class="cam-hint">Arrastrar: rotar cámara · Rueda: zoom · Haz dorado = evento desbloqueado</div>
 
+  <!-- Onboarding: Consentimiento -> Registro -> Tripulación -->
+  <div class="modal" id="modal-onboarding">
+    <div class="modal-card onboard-card">
+      <!-- Paso 1: Consentimiento -->
+      <div id="ob-step-consent">
+        <div class="modal-header">
+          <span class="ev-badge">PASO 1 DE 3</span>
+          <h2>Antes de comenzar</h2>
+        </div>
+        <p class="ev-narrative">
+          Esta evaluación gamificada registra tus decisiones en 36 situaciones de la expedición, el tiempo de respuesta y los cambios de opción antes de confirmar.
+          <br /><br />
+          Los resultados describen tendencias relativas frente al perfil del cargo y no constituyen una decisión automática de contratación.
+        </p>
+        <div id="ob-resume-box" class="ev-consequence hidden" style="margin-bottom:10px"></div>
+        <div class="inv-actions">
+          <button id="btn-ob-resume" class="btn-ghost hidden">Continuar partida guardada</button>
+          <button id="btn-ob-decline" class="btn-ghost">No acepto</button>
+          <button id="btn-ob-accept" class="btn-primary">Acepto y continuar</button>
+        </div>
+      </div>
+
+      <!-- Paso 2: Registro -->
+      <div id="ob-step-register" class="hidden">
+        <div class="modal-header">
+          <span class="ev-badge">PASO 2 DE 3</span>
+          <h2>Identificación del participante</h2>
+        </div>
+        <div class="ob-form">
+          <label>Nombre completo<input id="ob-name" type="text" placeholder="Ej.: Matías Morales" /></label>
+          <label>Correo electrónico<input id="ob-email" type="email" placeholder="nombre@correo.com" /></label>
+          <label>Cargo (opcional)<input id="ob-role" type="text" placeholder="Ej.: Líder de Operaciones" /></label>
+          <div class="ob-suit-row">
+            <span>Color de tu traje:</span>
+            <div class="suit-swatches" id="suit-swatches">
+              <button type="button" class="swatch active" data-color="#3fd0c9" style="background:#3fd0c9" title="Cian"></button>
+              <button type="button" class="swatch" data-color="#f3eefc" style="background:#f3eefc" title="Blanco"></button>
+              <button type="button" class="swatch" data-color="#a78bfa" style="background:#a78bfa" title="Violeta"></button>
+              <button type="button" class="swatch" data-color="#7fdc9a" style="background:#7fdc9a" title="Menta"></button>
+              <button type="button" class="swatch" data-color="#4d8dff" style="background:#4d8dff" title="Azul"></button>
+            </div>
+          </div>
+        </div>
+        <div class="inv-actions">
+          <button id="btn-ob-to-crew" class="btn-primary">Conocer a la tripulación</button>
+        </div>
+      </div>
+
+      <!-- Paso 3: Tripulación -->
+      <div id="ob-step-crew" class="hidden">
+        <div class="modal-header">
+          <span class="ev-badge">PASO 3 DE 3</span>
+          <h2>Tu tripulación</h2>
+        </div>
+        <div class="ob-crew-grid">
+          <div class="ob-mate"><span class="suit-dot" style="background:#ef4444"></span><div><strong>Morty</strong> · Procedimientos<p>"Revisemos paso a paso antes de avanzar."</p></div></div>
+          <div class="ob-mate"><span class="suit-dot" style="background:#ec4899"></span><div><strong>Deby</strong> · Resultados<p>"Decidamos con claridad y no perdamos ritmo."</p></div></div>
+          <div class="ob-mate"><span class="suit-dot" style="background:#f97316"></span><div><strong>Walter</strong> · Exploración<p>"Siempre hay una ruta nueva por descubrir."</p></div></div>
+          <div class="ob-mate"><span class="suit-dot" style="background:#eab308"></span><div><strong>Lisa</strong> · Equipo<p>"Cuidemos que nadie quede atrás."</p></div></div>
+        </div>
+        <div class="inv-actions">
+          <button id="btn-ob-start" class="btn-primary">Empezar a subir</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Contenedor flotante de cambios de stats -->
+  <div id="floating-deltas" class="floating-deltas"></div>
+
   <!-- Panel Evento Acoplado a la Derecha -->
   <div class="modal dock hidden" id="modal-event">
     <div class="modal-card event-card">
@@ -168,7 +239,10 @@
       <div id="ev-crew-talk" class="crew-talk"></div>
       <p id="ev-prompt" class="ev-prompt"></p>
       <div id="ev-options" class="ev-options"></div>
-      <div class="ev-kbd-hint">Atajos: teclas <kbd>1</kbd>–<kbd>4</kbd> para elegir</div>
+      <div class="ev-confirm-row">
+        <span class="ev-kbd-hint">Teclas <kbd>1</kbd>–<kbd>4</kbd> para seleccionar · <kbd>Enter</kbd> confirmar</span>
+        <button id="btn-ev-confirm" class="btn-primary" disabled>Confirmar respuesta</button>
+      </div>
     </div>
   </div>
 
@@ -205,6 +279,7 @@
         <textarea id="tm26-code" readonly rows="2"></textarea>
       </div>
       <div class="inv-actions">
+        <button id="btn-print-report" class="btn-ghost">Imprimir / PDF</button>
         <button id="btn-copy-code" class="btn-ghost">Copiar código TM26</button>
         <button id="btn-download-json" class="btn-ghost">Descargar JSON</button>
         <button id="btn-close-report-2" class="btn-primary">Continuar</button>
@@ -212,7 +287,7 @@
     </div>
   </div>
 
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="three.min.js"></script>
   <script src="events_data.js"></script>
   <script src="app3d.js"></script>
 </body>
